@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BlogAtlas — Blog Archive Explorer</title><link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><img src="icons/icon48.png" alt="" width="35" height="35"><span>BlogAtlas</span></div>
+    <button id="importButton" class="primary wide" type="button">+ Import CSV or EPUB</button>
+    <button id="urlImportButton" class="secondary wide" type="button">+ Import blog URL</button>
+    <input id="fileInput" type="file" accept=".csv,.epub,text/csv,application/epub+zip" hidden>
+    <button id="discoverButton" class="secondary wide" type="button">Review discovered links</button>
+    <div id="discoveryHint" class="small muted">To discover an archive, visit its blog page and click the extension icon.</div>
+    <div class="sidebar-label">Collections <span id="collectionCount">0</span></div>
+    <div id="collections" class="collections"></div>
+    <div class="sidebar-footer">
+      <button id="backupButton" class="flat" type="button">Export library backup</button>
+      <button id="restoreButton" class="flat" type="button">Restore library backup</button>
+      <input id="backupInput" type="file" accept=".json,application/json" hidden>
+      <button id="themeButton" class="flat" type="button">Light mode</button>
+      <span class="local-note">Stored on this device · v0.2.0</span>
+    </div>
+  </aside>
+  <main class="main">
+    <section id="emptyState" class="empty-state">
+      <div class="empty-card">
+        <h1>Build your reading collection</h1>
+        <p>Read a whole blog in order, one batch at a time.</p>
+        <button class="primary" id="emptyImport" type="button">Import your first archive</button>
+        <p class="small muted">A better way to navigate years of content. Import a CSV or EPUB, or open a blog archive and click BlogAtlas.</p>
+      </div>
+    </section>
+    <section id="reader" class="reader hidden">
+      <header class="reader-header">
+        <div class="header-line">
+          <div class="title-block"><h1 id="collectionTitle"></h1><p id="collectionSubtitle" class="muted"></p></div>
+          <div class="header-actions">
+            <button id="renameButton" class="secondary" type="button">Rename</button>
+            <button id="exportCSVButton" class="secondary" type="button">Export CSV</button>
+            <button id="deleteButton" class="danger" type="button">Delete</button>
+          </div>
+        </div>
+        <div class="progress-line"><progress id="progress" value="0" max="1" aria-label="Reading progress"></progress><span id="progressText"></span></div>
+      </header>
+      <div class="controls">
+        <div class="next-card">
+          <div class="next-label"><span class="eyebrow">Next unread batch</span><span id="nextPosition"></span></div>
+          <div class="action-group"><button id="next5" class="primary" type="button">Open next 5</button><button id="next10" class="secondary" type="button">Open next 10</button><button id="resumeButton" class="secondary" type="button">Go to next</button></div>
+        </div>
+        <div class="filter-line">
+          <input id="search" type="search" placeholder="Search titles or URLs…" aria-label="Search titles and URLs">
+          <select id="yearFilter" aria-label="Filter by year"><option value="all">All years</option></select>
+          <select id="statusFilter" aria-label="Filter by status"><option value="all">All articles</option><option value="unread">Unread</option><option value="read">Read</option></select>
+          <button id="selectVisible" class="secondary" type="button">Select visible</button><button id="clearSelection" class="secondary" type="button">Clear</button>
+        </div>
+        <div class="selection-line">
+          <button id="openSelected" class="primary" type="button" disabled>Open selected (0)</button>
+          <button id="markRead" class="secondary" type="button" disabled>Mark read</button>
+          <button id="markUnread" class="secondary" type="button" disabled>Mark unread</button>
+          <label class="jump">Jump to <select id="jumpYear" aria-label="Jump to year"></select><input id="jumpNum" type="number" min="1" value="1" aria-label="Article number"><button id="jumpButton" class="secondary" type="button">Go</button></label>
+        </div>
+        <div class="list-meta"><span id="results"></span><span>Read = finished · ↪ = start next batch here</span><button id="missingButton" class="flat hidden" type="button"></button></div>
+      </div>
+      <div id="readerScroll" class="reader-scroll" tabindex="0" aria-label="Article list">
+        <div id="articleList"></div><div id="noMatches" class="muted empty-message hidden">No articles match your filters.</div>
+        <section id="missingSection" class="missing hidden"><details id="missingDetails"><summary id="missingSummary"></summary><p class="muted small">These EPUB chapters have no original article URL. Their titles and available dates are retained, but they cannot be opened in batches.</p><button id="missingCSV" class="secondary" type="button">Export missing-link CSV</button><div id="missingList"></div></details></section>
+      </div>
+    </section>
+    <div id="status" class="toast hidden" role="status" aria-live="polite"></div>
+  </main>
+</div>
+<dialog id="reviewDialog">
+  <form method="dialog" class="dialog-header"><h2 id="reviewTitle">Review articles</h2><button class="secondary" id="closeReview" value="cancel" type="submit" aria-label="Close review">Close</button></form>
+  <p id="reviewInfo" class="muted"></p>
+  <details id="mapping" class="mapping hidden"><summary>CSV column mapping</summary><div class="map-row"><label>Title<select id="mapTitle"></select></label><label>URL<select id="mapURL"></select></label><label>Date<select id="mapDate"></select></label><button id="applyMapping" type="button" class="secondary">Use columns</button></div></details>
+  <div id="reviewControls" class="review-controls hidden">
+    <label for="destination">Save to</label><select id="destination"><option value="new">New collection</option></select>
+    <label for="newName">Name</label><input id="newName" placeholder="Collection name" aria-label="Collection name">
+    <div class="review-actions"><button id="reviewAll" class="secondary" type="button">Select all</button><button id="reviewNone" class="secondary" type="button">Clear</button><span id="reviewCount" class="muted"></span></div>
+  </div>
+  <div id="reviewList" class="review-list"></div>
+  <div class="dialog-footer"><span id="reviewError" role="alert"></span><button id="saveReview" class="primary" type="button" disabled>Save collection</button></div>
+</dialog>
+<dialog id="urlDialog"><form method="dialog" class="dialog-header"><h2>Import blog URL</h2><button class="secondary" value="cancel" type="submit">Close</button></form><p class="muted">Try WordPress, RSS/Atom, XML sitemaps, then a bounded HTML archive crawl. Only article metadata is stored.</p><label for="archiveURL">Blog or archive URL</label><input id="archiveURL" type="url" placeholder="https://example.com/archive/" required><div id="archiveSuggestion" class="notice" hidden></div><div class="dialog-footer"><span id="archiveStatus" class="muted" role="status" aria-live="polite"></span><span><button id="cancelArchive" class="secondary" type="button">Cancel</button><button id="discoverArchive" class="primary" type="button">Discover archive</button></span></div></dialog>
+<script src="importer.js"></script><script src="model.js"></script><script src="archive.js"></script><script src="app.js"></script>
+</body>
+</html>
