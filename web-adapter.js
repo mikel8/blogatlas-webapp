@@ -7,6 +7,7 @@ const webStore = (name) => ({
 });
 
 window.chrome = window.chrome || {};
+chrome.__blogatlasWebApp = true;
 chrome.storage = {local: webStore('blogatlas'), session: webStore('blogatlas-session'), onChanged: {addListener() {}}};
 chrome.permissions = {request: async () => true};
 chrome.tabs = {

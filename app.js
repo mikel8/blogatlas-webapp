@@ -84,7 +84,12 @@ async function openItems(items,advance){
   if(saving||!items.length)return;if(items.length>30&&!confirm('Open '+items.length+' articles in separate background tabs?'))return;
   const c=current();if(!c)return;saving=true;captureView();let count=0;
   try{
-    for(const a of items){if(!ReadingModel.key(a.url))continue;await chrome.tabs.create({url:a.url,active:false});selected.delete(a.url);if(advance)ReadingModel.advance(c,a.url);count++;}
+    if(chrome.__blogatlasWebApp){
+      // Keep all opens inside the original click event. Awaiting one
+      // window.open at a time loses the browser's user-activation token and
+      // causes the web version to open only the first article.
+      for(const a of items){if(!ReadingModel.key(a.url))continue;const tab=window.open(a.url,'_blank','noopener,noreferrer');if(!tab)throw Error('The browser blocked additional tabs. Allow pop-ups for this site and try again.');selected.delete(a.url);if(advance)ReadingModel.advance(c,a.url);count++;}
+    }else for(const a of items){if(!ReadingModel.key(a.url))continue;await chrome.tabs.create({url:a.url,active:false});selected.delete(a.url);if(advance)ReadingModel.advance(c,a.url);count++;}
     toast('Opened '+count+' article'+(count===1?'':'s')+' in background tabs. Mark them read when finished.');
   }catch(e){toast('Opened '+count+' of '+items.length+'. '+e.message,true);}
   finally{saving=false;const next=ReadingModel.next(c)[0];if(current()?.id===c.id){fillJump(c,next);updateControls();}saveNow();}
