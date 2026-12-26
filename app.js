@@ -96,6 +96,8 @@ async function openItems(items,advance){
   const c=current();if(!c)return;saving=true;updateControls();captureView();let count=0;let lastOpened=null;
   try{
     const urls=items.map(a=>ReadingModel.key(a.url)).filter(Boolean);
+    const directResult=await sendExtension({type:'blogatlas.openBatch',urls});
+    if(directResult?.ok){for(const a of items){selected.delete(a.url);count++;lastOpened=a.url;}if(advance&&lastOpened)ReadingModel.advance(c,lastOpened);toast('Opened '+count+' articles in background tabs.');return;}
     // A normal web page cannot create background tabs reliably. The optional
     // BlogAtlas extension performs this operation through chrome.tabs.create.
     if(chrome.__blogatlasWebApp){
