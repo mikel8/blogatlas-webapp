@@ -84,7 +84,23 @@ async function openItems(items,advance){
   if(saving||!items.length)return;if(items.length>30&&!confirm('Open '+items.length+' articles in separate background tabs?'))return;
   const c=current();if(!c)return;saving=true;captureView();let count=0;
   try{
+    const urls=items.map(a=>ReadingModel.key(a.url)).filter(Boolean);
+    // A normal web page cannot create background tabs reliably. The optional
+    // BlogAtlas extension performs this operation through chrome.tabs.create.
     if(chrome.__blogatlasWebApp){
+      const result=await new Promise(resolve=>{
+        const requestId=crypto.randomUUID();
+        const handler=event=>{if(event.source===window&&event.data?.source==='blogatlas-extension'&&event.data.type==='openBatchResult'&&event.data.requestId===requestId){window.removeEventListener('message',handler);resolve(event.data.response||{});}};
+        window.addEventListener('message',handler);
+        window.postMessage({source:'blogatlas-web',type:'openBatch',requestId,urls},'*');
+        setTimeout(()=>{window.removeEventListener('message',handler);resolve({});},1200);
+      });
+      if(result.ok){for(const a of items){selected.delete(a.url);if(advance)ReadingModel.advance(c,a.url);count++;}toast('Opened '+count+' articles in background tabs.');return;}
+    }
+    if(chrome.__blogatlasWebApp){
+      if(!window.chrome?.runtime?.sendMessage){
+        toast('Install the BlogAtlas Chrome extension to open multiple background tabs. The web app uses the extension for this browser capability.',true);
+      }
       // Keep all opens inside the original click event. Awaiting one
       // window.open at a time loses the browser's user-activation token and
       // causes the web version to open only the first article.
