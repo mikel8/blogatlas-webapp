@@ -3,6 +3,14 @@ const $=id=>document.getElementById(id);
 const E=(tag,cls='',value)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(value!==undefined)x.textContent=value;return x;};
 const options=(el,items)=>{el.replaceChildren();for(const [value,label] of items)el.add(new Option(label,value));};
 let state=ReadingModel.makeState(),selected=new Set(),rows=new Map(),draft=null,seenDraftId=null,reviewData=null,reviewSelected=new Set(),csvInfo=null,importName='',saving=false,saveTimer=null,toastTimer=null,scrollTimer=null,restoreTimer=null,restoring=false,persistChain=Promise.resolve();
+const BLOGATLAS_EXTENSION_ID='gnapffpeepelglipbnninhegnmnliben';
+function sendExtension(message){
+  return new Promise(resolve=>{
+    if(!window.chrome?.runtime?.sendMessage){resolve(null);return;}
+    try{chrome.runtime.sendMessage(BLOGATLAS_EXTENSION_ID,message,response=>{const error=chrome.runtime.lastError;resolve(error?null:response||null);});}
+    catch{resolve(null);}
+  });
+}
 function current(){return state.collections.find(c=>c.id===state.activeId);}
 function toast(message,error=false){clearTimeout(toastTimer);const el=$('status');el.textContent=message;el.classList.remove('hidden');el.classList.toggle('error',error);if(!error)toastTimer=setTimeout(()=>el.classList.add('hidden'),4200);}
 function saveNow(){clearTimeout(saveTimer);saveTimer=null;const snapshot=JSON.parse(JSON.stringify(state));persistChain=persistChain.catch(()=>{}).then(()=>chrome.storage.local.set({[ReadingModel.KEY]:snapshot})).catch(e=>toast('Could not save your changes. Export a library backup to avoid losing them. '+e.message,true));return persistChain;}
@@ -184,7 +192,9 @@ function updateArchiveSuggestion(){
   box.append(wrap);
 }
 function discoverWithExtension(url){
-  return new Promise(resolve=>{
+  return new Promise(async resolve=>{
+    const direct=await sendExtension({type:'blogatlas.discover',url});
+    if(direct){resolve(direct);return;}
     const requestId=crypto.randomUUID();
     const handler=event=>{if(event.source===window&&event.data?.source==='blogatlas-extension'&&event.data.type==='discoverResult'&&event.data.requestId===requestId){window.removeEventListener('message',handler);resolve(event.data.response||{});}};
     window.addEventListener('message',handler);
