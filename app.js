@@ -189,7 +189,7 @@ function discoverWithExtension(url){
     const handler=event=>{if(event.source===window&&event.data?.source==='blogatlas-extension'&&event.data.type==='discoverResult'&&event.data.requestId===requestId){window.removeEventListener('message',handler);resolve(event.data.response||{});}};
     window.addEventListener('message',handler);
     window.postMessage({source:'blogatlas-web',type:'discover',requestId,url},'*');
-    setTimeout(()=>{window.removeEventListener('message',handler);resolve({});},30000);
+    setTimeout(()=>{window.removeEventListener('message',handler);resolve({});},8000);
   });
 }
 async function discoverArchive(){
