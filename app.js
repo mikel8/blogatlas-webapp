@@ -195,7 +195,6 @@ function discoverWithExtension(url){
 async function discoverArchive(){
   const input=$('archiveURL').value.trim();if(!input)return;
   let u;try{u=new URL(input);if(!/^https?:$/.test(u.protocol))throw Error();}catch{$('archiveStatus').textContent='Enter a valid public HTTP(S) URL.';return;}
-  const origins=[u.origin+'/*','https://public-api.wordpress.com/*'];const granted=await chrome.permissions.request({origins});if(!granted){$('archiveStatus').textContent='Permission was not granted; discovery cancelled.';return;}
   archiveController=new AbortController();$('discoverArchive').disabled=true;$('cancelArchive').disabled=false;$('archiveStatus').textContent='Starting discovery…';
   try{
     $('archiveStatus').textContent='Checking BlogAtlas extension…';
