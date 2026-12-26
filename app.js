@@ -89,8 +89,11 @@ function renderMissing(){
   for(const a of missing){const row=E('div','missing-row');row.append(E('span','article-date',a.date),E('span','',a.title));frag.append(row);}list.append(frag);
 }
 async function openItems(items,advance){
-  if(saving||!items.length)return;if(items.length>30&&!confirm('Open '+items.length+' articles in separate background tabs?'))return;
-  const c=current();if(!c)return;saving=true;captureView();let count=0;
+  if(saving||!items.length)return;
+  const unique=[];const seen=new Set();for(const item of items){const url=ReadingModel.key(item?.url);if(url&&!seen.has(url)){seen.add(url);unique.push(item);}}
+  items=unique;if(!items.length)return;
+  if(items.length>30&&!confirm('Open '+items.length+' articles in separate background tabs?'))return;
+  const c=current();if(!c)return;saving=true;updateControls();captureView();let count=0;let lastOpened=null;
   try{
     const urls=items.map(a=>ReadingModel.key(a.url)).filter(Boolean);
     // A normal web page cannot create background tabs reliably. The optional
@@ -103,7 +106,7 @@ async function openItems(items,advance){
         window.postMessage({source:'blogatlas-web',type:'openBatch',requestId,urls},'*');
         setTimeout(()=>{window.removeEventListener('message',handler);resolve({});},1200);
       });
-      if(result.ok){for(const a of items){selected.delete(a.url);if(advance)ReadingModel.advance(c,a.url);count++;}toast('Opened '+count+' articles in background tabs.');return;}
+      if(result.ok){for(const a of items){selected.delete(a.url);count++;lastOpened=a.url;}if(advance&&lastOpened)ReadingModel.advance(c,lastOpened);toast('Opened '+count+' articles in background tabs.');return;}
     }
     if(chrome.__blogatlasWebApp){
       if(!window.chrome?.runtime?.sendMessage){
@@ -112,8 +115,9 @@ async function openItems(items,advance){
       // Keep all opens inside the original click event. Awaiting one
       // window.open at a time loses the browser's user-activation token and
       // causes the web version to open only the first article.
-      for(const a of items){if(!ReadingModel.key(a.url))continue;const tab=window.open(a.url,'_blank','noopener,noreferrer');if(!tab)throw Error('The browser blocked additional tabs. Allow pop-ups for this site and try again.');selected.delete(a.url);if(advance)ReadingModel.advance(c,a.url);count++;}
-    }else for(const a of items){if(!ReadingModel.key(a.url))continue;await chrome.tabs.create({url:a.url,active:false});selected.delete(a.url);if(advance)ReadingModel.advance(c,a.url);count++;}
+      for(const a of items){if(!ReadingModel.key(a.url))continue;const tab=window.open(a.url,'_blank','noopener,noreferrer');if(!tab)throw Error('The browser blocked additional tabs. Allow pop-ups for this site and try again.');selected.delete(a.url);count++;lastOpened=a.url;}
+    }else for(const a of items){if(!ReadingModel.key(a.url))continue;await chrome.tabs.create({url:a.url,active:false});selected.delete(a.url);count++;lastOpened=a.url;}
+    if(advance&&lastOpened)ReadingModel.advance(c,lastOpened);
     toast('Opened '+count+' article'+(count===1?'':'s')+' in background tabs. Mark them read when finished.');
   }catch(e){toast('Opened '+count+' of '+items.length+'. '+e.message,true);}
   finally{saving=false;const next=ReadingModel.next(c)[0];if(current()?.id===c.id){fillJump(c,next);updateControls();}saveNow();}
