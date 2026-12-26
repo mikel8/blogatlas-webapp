@@ -183,12 +183,24 @@ function updateArchiveSuggestion(){
   });
   box.append(wrap);
 }
+function discoverWithExtension(url){
+  return new Promise(resolve=>{
+    const requestId=crypto.randomUUID();
+    const handler=event=>{if(event.source===window&&event.data?.source==='blogatlas-extension'&&event.data.type==='discoverResult'&&event.data.requestId===requestId){window.removeEventListener('message',handler);resolve(event.data.response||{});}};
+    window.addEventListener('message',handler);
+    window.postMessage({source:'blogatlas-web',type:'discover',requestId,url},'*');
+    setTimeout(()=>{window.removeEventListener('message',handler);resolve({});},30000);
+  });
+}
 async function discoverArchive(){
   const input=$('archiveURL').value.trim();if(!input)return;
   let u;try{u=new URL(input);if(!/^https?:$/.test(u.protocol))throw Error();}catch{$('archiveStatus').textContent='Enter a valid public HTTP(S) URL.';return;}
   const origins=[u.origin+'/*','https://public-api.wordpress.com/*'];const granted=await chrome.permissions.request({origins});if(!granted){$('archiveStatus').textContent='Permission was not granted; discovery cancelled.';return;}
   archiveController=new AbortController();$('discoverArchive').disabled=true;$('cancelArchive').disabled=false;$('archiveStatus').textContent='Starting discovery…';
-  try{const result=await ArchiveDiscovery.discover(u.href,{signal:archiveController.signal,progress:(stage,count)=>{$('archiveStatus').textContent=stage+(count?' · '+count+' articles':'');}});
+  try{
+    $('archiveStatus').textContent='Checking BlogAtlas extension…';
+    const extensionResult=await discoverWithExtension(u.href);
+    const result=extensionResult.ok ? extensionResult : await ArchiveDiscovery.discover(u.href,{signal:archiveController.signal,progress:(stage,count)=>{$('archiveStatus').textContent=stage+(count?' · '+count+' articles':'');}});
     if(!result.rows.length){
       const suggestions=archiveSuggestions(u.href);
       $('archiveStatus').textContent=suggestions.length
