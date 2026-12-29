@@ -8,10 +8,13 @@ const ReadingModel=(()=>{
   function ordered(rows){const raw=makeArticles(rows);return raw.length?Importer.normalize(raw).articles:[];}
   function newCollection(result,name,id=crypto.randomUUID()){
     const articles=ordered(result.articles);
-    return {id,name:String(name||result.title||'Untitled collection').trim().slice(0,150)||'Untitled collection',articles,missing:missingList(result.missing),read:[],cursor:articles[0]?.url||null,view:{query:'',year:'all',status:'all',anchor:null,offset:0},created:Date.now(),updated:Date.now()};
+    return {id,name:String(name||result.title||'Untitled collection').trim().slice(0,150)||'Untitled collection',articles,order:'oldest',missing:missingList(result.missing),read:[],cursor:articles[0]?.url||null,view:{query:'',year:'all',status:'all',anchor:null,offset:0},created:Date.now(),updated:Date.now()};
   }
   function restoreCollection(c){
     const copy=newCollection(c,c.name,String(c.id||crypto.randomUUID()));
+    copy.order=c.order==='newest'?'newest':'oldest';
+    copy.articles=ordered(c.articles);
+    if(copy.order==='newest') copy.articles.reverse();
     const urls=new Set(copy.articles.map(a=>a.url));
     copy.read=[...new Set((Array.isArray(c.read)?c.read:[]).map(key).filter(u=>urls.has(u)))];
     copy.cursor=c.cursor===null?null:urls.has(key(c.cursor))?key(c.cursor):copy.articles[0]?.url||null;
@@ -33,7 +36,7 @@ const ReadingModel=(()=>{
       if(!prev)lookup.set(a.url,a);
       else {const prevDate=Importer.dateKey(prev.date),nextDate=Importer.dateKey(a.date);const prevInferred=prev.date.includes('(URL date)'),nextInferred=a.date.includes('(URL date)');lookup.set(a.url,{title:prev.title&&prev.title!=='View the original article'?prev.title:a.title,url:a.url,date: !prevDate&&nextDate||prevInferred&&nextDate&&!nextInferred?a.date:prev.date});}
     }
-    const before=c.articles.length;c.articles=ordered([...lookup.values()]);
+    const before=c.articles.length;c.articles=ordered([...lookup.values()]);if(c.order==='newest')c.articles.reverse();
     const urls=new Set(c.articles.map(a=>a.url));c.read=[...oldRead].filter(u=>urls.has(u));
     const seen=new Set(c.missing.map(a=>a.title+'\n'+a.date+'\n'+a.chapter));for(const a of missingList(result.missing)){const k=a.title+'\n'+a.date+'\n'+a.chapter;if(!seen.has(k)){seen.add(k);c.missing.push(a);}}
     c.cursor=oldCursor&&urls.has(oldCursor)?oldCursor:c.articles.find(a=>!oldRead.has(a.url))?.url||null;c.updated=Date.now();return c.articles.length-before;
@@ -54,5 +57,6 @@ const ReadingModel=(()=>{
     const q=query.trim().toLocaleLowerCase(),read=new Set(c.read);
     return c.articles.filter(a=>(year==='all'||String(a.year)===year)&&(status==='all'||(status==='read')===read.has(a.url))&&(!q||(a.title+' '+a.url).toLocaleLowerCase().includes(q)));
   }
-  return {KEY,makeState,key,ordered,newCollection,validate,merge,next,advance,mark,filter};
+  function setOrder(c,order){if(!c)return false;const next=order==='newest'?'newest':'oldest';if(c.order===next)return false;const cursor=c.cursor;c.order=next;c.articles=ordered(c.articles);if(next==='newest')c.articles.reverse();c.cursor=cursor;c.updated=Date.now();return true;}
+  return {KEY,makeState,key,ordered,newCollection,validate,merge,next,advance,mark,filter,setOrder};
 })();

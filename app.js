@@ -54,7 +54,7 @@ function renderAll(restore=false){
   renderSidebar();const c=current();$('reader').classList.toggle('hidden',!c);$('emptyState').classList.toggle('hidden',!!c);if(!c)return;
   const years=yearsFor(c);options($('yearFilter'),[['all','All years'],...years.map(y=>[y,y==='Unknown'?'Unknown date':y])]);
   options($('jumpYear'),years.map(y=>[y,y==='Unknown'?'Unknown date':y]));
-  $('search').value=c.view.query||'';$('yearFilter').value=['all',...years].includes(c.view.year)?c.view.year:'all';$('statusFilter').value=['read','unread','all'].includes(c.view.status)?c.view.status:'all';
+  $('search').value=c.view.query||'';$('yearFilter').value=['all',...years].includes(c.view.year)?c.view.year:'all';$('statusFilter').value=['read','unread','all'].includes(c.view.status)?c.view.status:'all';$('readingOrder').value=c.order||'oldest';
   $('collectionTitle').textContent=c.name;const known=years.filter(y=>y!=='Unknown');$('collectionSubtitle').textContent=c.articles.length+' linked articles'+(known.length?' · '+known[0]+(known.length>1?'–'+known.at(-1):''):'')+(c.missing.length?' · '+c.missing.length+' missing URLs':'');
   fillJump(c,ReadingModel.next(c)[0]);renderRows();renderMissing();if(restore)restoreView(c.view);
 }
@@ -256,6 +256,7 @@ function bind(){
   $('jumpButton').addEventListener('click',()=>{const c=current();const a=c?.articles.find(a=>String(a.year)===$('jumpYear').value&&a.num===Number($('jumpNum').value));if(a)scrollToArticle(a,true);else toast('Choose a valid article number.',true);});
   $('jumpNum').addEventListener('keydown',e=>{if(e.key==='Enter')$('jumpButton').click();});
   for(const id of ['search','yearFilter','statusFilter'])$(id).addEventListener(id==='search'?'input':'change',onFilters);
+  $('readingOrder').addEventListener('change',()=>{const c=current();if(!c)return;captureView();ReadingModel.setOrder(c,$('readingOrder').value);renderAll(true);saveNow();});
   $('selectVisible').addEventListener('click',()=>{for(const url of rows.keys())selected.add(url);updateControls();});$('clearSelection').addEventListener('click',()=>{selected.clear();updateControls();});
   $('openSelected').addEventListener('click',()=>{const c=current();if(c)openItems(c.articles.filter(a=>selected.has(a.url)),false);});
   for(const [id,isRead] of [['markRead',true],['markUnread',false]])$(id).addEventListener('click',()=>{const c=current();if(!c)return;captureView();ReadingModel.mark(c,[...selected],isRead);selected.clear();renderRows();restoreView(c.view);renderSidebar();saveNow();});
