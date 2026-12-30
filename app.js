@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const E=(tag,cls='',value)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(value!==undefined)x.textContent=value;return x;};
 const options=(el,items)=>{el.replaceChildren();for(const [value,label] of items)el.add(new Option(label,value));};
 let state=ReadingModel.makeState(),selected=new Set(),rows=new Map(),draft=null,seenDraftId=null,reviewData=null,reviewSelected=new Set(),csvInfo=null,importName='',saving=false,saveTimer=null,toastTimer=null,scrollTimer=null,restoreTimer=null,restoring=false,persistChain=Promise.resolve();
-const BLOGATLAS_EXTENSION_ID='gnapffpeepelglipbnninhegnmnliben';
+const BLOGATLAS_EXTENSION_ID='gnapfpfeepelglipbnninhegnmnliben';
 function sendExtension(message){
   return new Promise(resolve=>{
     if(!window.chrome?.runtime?.sendMessage){resolve(null);return;}
@@ -75,8 +75,9 @@ function renderRows(){
   for(const a of filtered){
     const url=a.url;if(a.year!==prior){const h=E('h2','year-heading',a.year==='Unknown'?'Date unknown':a.year);h.append(E('small','',counts.get(a.year)+' articles'));frag.append(h);prior=a.year;}
     const row=E('div','article-row');const check=E('input','select-check');check.type='checkbox';check.setAttribute('aria-label','Select '+a.title);check.addEventListener('change',()=>{check.checked?selected.add(url):selected.delete(url);updateControls();});
-    const title=E('a','article-title',a.title);title.href=url;title.target='_blank';title.rel='noopener noreferrer';title.title=url;
-    title.addEventListener('click',ev=>{if(ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;ev.preventDefault();openItems([a],ReadingModel.next(c)[0]?.url===url);});
+    const title=E('a','article-title',a.title);title.href=a.sourceType==='epub-offline'?'#offline':url;title.target='_blank';title.rel='noopener noreferrer';title.title=a.sourceType==='epub-offline'?'Offline EPUB chapter':url;
+    if(a.sourceType==='epub-offline')title.append(' ',E('span','badge','Offline EPUB'));
+    title.addEventListener('click',ev=>{if(ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;ev.preventDefault();if(a.sourceType==='epub-offline')openOffline(a);else openItems([a],ReadingModel.next(c)[0]?.url===url);});
     const readLabel=E('label','read-label');const readCheck=E('input','read-check');readCheck.type='checkbox';readCheck.setAttribute('aria-label','Mark read: '+a.title);readLabel.append(readCheck,document.createTextNode('Read'));
     readCheck.addEventListener('change',()=>{captureView();ReadingModel.mark(c,[url],readCheck.checked);if($('statusFilter').value==='all')updateControls();else{renderRows();restoreView(c.view);}renderSidebar();saveNow();});
     const start=E('button','start','↪');start.type='button';start.title='Start the next batch here';start.setAttribute('aria-label','Start next batch at '+a.title);start.addEventListener('click',()=>{c.cursor=url;fillJump(c,a);captureView();updateControls();saveNow();toast('Next batch starts here.');});
@@ -84,6 +85,9 @@ function renderRows(){
   }
   list.append(frag);$('results').textContent=filtered.length+' of '+c.articles.length+' articles';$('selectVisible').disabled=!filtered.length;$('noMatches').classList.toggle('hidden',!!filtered.length);updateControls();
 }
+function prepareOfflineHTML(html,title,date){const doc=new DOMParser().parseFromString(html||'','text/html');const first=doc.body?.firstElementChild;if(first&&/^h1$/i.test(first.tagName)&&first.textContent.trim()===title.trim())first.remove();const next=doc.body?.firstElementChild;if(next&&/^(p|time|div)$/i.test(next.tagName)&&date&&next.textContent.trim()===date.trim())next.remove();return doc.body?.innerHTML||'';}
+async function openOffline(a){const c=current();if(!c)return;let d=$('offlineDialog');if(!d){d=document.createElement('dialog');d.id='offlineDialog';d.innerHTML='<form method="dialog" class="dialog-header"><h2 id="offlineTitle"></h2><button class="secondary">Close</button></form><p id="offlineDate" class="muted"></p><article id="offlineContent" class="offline-reader"></article><div class="dialog-footer"><button id="offlinePrev" class="secondary" type="button">Previous</button><button id="offlineRead" class="secondary" type="button"></button><button id="offlineNext" class="secondary" type="button">Next</button></div>';document.body.append(d);}
+  let content='';try{content=await OfflineContentStore.get(a.contentKey||a.url);}catch{} $('offlineTitle').textContent=a.title;$('offlineDate').textContent=a.date||'';$('offlineContent').innerHTML=prepareOfflineHTML(content,a.title,a.date)||'<p>This offline chapter’s content is unavailable. The metadata is still present.</p>';const i=c.articles.indexOf(a),read=c.read.includes(a.url);$('offlineRead').textContent=read?'Mark unread':'Mark read';$('offlineRead').onclick=()=>{ReadingModel.mark(c,[a.url],!read);renderRows();renderSidebar();updateControls();saveNow();openOffline(a);};$('offlinePrev').disabled=i<=0;$('offlineNext').disabled=i>=c.articles.length-1;$('offlinePrev').onclick=()=>{d.close();openOffline(c.articles[i-1]);};$('offlineNext').onclick=()=>{d.close();openOffline(c.articles[i+1]);};d.showModal();}
 function renderMissing(){
   const c=current();if(!c)return;const missing=c.missing,section=$('missingSection'),list=$('missingList');section.classList.toggle('hidden',!missing.length);$('missingButton').classList.toggle('hidden',!missing.length);$('missingButton').textContent='Missing links ('+missing.length+')';$('missingSummary').textContent=missing.length+' EPUB chapters without original URLs';$('missingDetails').open=false;list.replaceChildren();const frag=document.createDocumentFragment();
   for(const a of missing){const row=E('div','missing-row');row.append(E('span','article-date',a.date),E('span','',a.title));frag.append(row);}list.append(frag);
@@ -92,11 +96,17 @@ async function openItems(items,advance){
   if(saving||!items.length)return;
   const unique=[];const seen=new Set();for(const item of items){const url=ReadingModel.key(item?.url);if(url&&!seen.has(url)){seen.add(url);unique.push(item);}}
   items=unique;if(!items.length)return;
+  const readerURL=a=>chrome.runtime?.getURL?chrome.runtime.getURL(`reader.html?collectionId=${encodeURIComponent(current().id)}&articleId=${encodeURIComponent(a.url)}`):buildOfflineReaderURL(location.href,current().id,a);
+  const targets=items.map(a=>({article:a,target:a.sourceType==='epub-offline'?readerURL(a):ReadingModel.key(a.url)}));
+  console.info('[BlogAtlas batch]',JSON.stringify(targets.map(x=>({id:x.article.id,url:x.article.url,target:x.target,title:x.article.title}))));
   if(items.length>30&&!confirm('Open '+items.length+' articles in separate background tabs?'))return;
   const c=current();if(!c)return;saving=true;updateControls();captureView();let count=0;let lastOpened=null;
+  const extensionTabs=typeof chrome!=='undefined'&&chrome.tabs&&typeof chrome.tabs.create==='function'&&!!chrome.runtime?.id;
+  if(extensionTabs){const result=await openExtensionBatch(chrome,targets.map(x=>x.target));for(const {article} of targets.slice(0,result.count))selected.delete(article.url);if(result.count)lastOpened=targets[result.count-1].article.url;if(advance&&lastOpened)ReadingModel.advance(c,lastOpened);toast(result.failures.length?`Opened ${result.count} of ${items.length}. Tab errors: ${result.failures.map(x=>`${x.url} (${x.error})`).join(' | ')}`:`Opened ${result.count} of ${items.length}.`,!!result.failures.length);saving=false;updateControls();saveNow();return;}
+  if(chrome.__blogatlasWebApp){const blocked=[];try{for(const {article,target} of targets){if(!target)continue;const tab=window.open(target,'_blank','noopener,noreferrer');if(!tab){blocked.push(target);continue;}selected.delete(article.url);count++;lastOpened=article.url;}if(advance&&lastOpened)ReadingModel.advance(c,lastOpened);toast(blocked.length?`Opened ${count} of ${items.length}. Pop-ups blocked; reader URLs: ${blocked.join(' | ')}`:`Opened ${count} article${count===1?'':'s'} in new tabs.`,!!blocked.length);}catch(e){toast(`Opened ${count} of ${items.length}. ${e.message}${blocked.length?' Reader URLs: '+blocked.join(' | '):''}`,true);}finally{saving=false;updateControls();saveNow();}return;}
   try{
-    const urls=items.map(a=>ReadingModel.key(a.url)).filter(Boolean);
-    const directResult=await sendExtension({type:'blogatlas.openBatch',urls});
+    const urls=items.filter(a=>a.sourceType!=='epub-offline').map(a=>ReadingModel.key(a.url)).filter(Boolean);
+    const directResult=items.some(a=>a.sourceType==='epub-offline')?null:await sendExtension({type:'blogatlas.openBatch',urls});
     if(directResult?.ok){for(const a of items){selected.delete(a.url);count++;lastOpened=a.url;}if(advance&&lastOpened)ReadingModel.advance(c,lastOpened);toast('Opened '+count+' articles in background tabs.');return;}
     // A normal web page cannot create background tabs reliably. The optional
     // BlogAtlas extension performs this operation through chrome.tabs.create.
@@ -117,8 +127,8 @@ async function openItems(items,advance){
       // Keep all opens inside the original click event. Awaiting one
       // window.open at a time loses the browser's user-activation token and
       // causes the web version to open only the first article.
-      for(const a of items){if(!ReadingModel.key(a.url))continue;const tab=window.open(a.url,'_blank','noopener,noreferrer');if(!tab)throw Error('The browser blocked additional tabs. Allow pop-ups for this site and try again.');selected.delete(a.url);count++;lastOpened=a.url;}
-    }else for(const a of items){if(!ReadingModel.key(a.url))continue;await chrome.tabs.create({url:a.url,active:false});selected.delete(a.url);count++;lastOpened=a.url;}
+      for(const a of items){const target=a.sourceType==='epub-offline'?readerURL(a):a.url;if(!target)continue;const tab=window.open(target,'_blank','noopener,noreferrer');if(!tab)throw Error('The browser blocked additional tabs. Allow pop-ups for this site and try again.');selected.delete(a.url);count++;lastOpened=a.url;}
+    }else for(const {article,target} of targets){if(!target)continue;await chrome.tabs.create({url:target,active:false});selected.delete(article.url);count++;lastOpened=article.url;}
     if(advance&&lastOpened)ReadingModel.advance(c,lastOpened);
     toast('Opened '+count+' article'+(count===1?'':'s')+' in background tabs. Mark them read when finished.');
   }catch(e){toast('Opened '+count+' of '+items.length+'. '+e.message,true);}
@@ -154,6 +164,8 @@ function showReview(data,description){
   for(const a of data.articles){const row=E('div','review-row'),check=E('input');check.type='checkbox';check.checked=true;check.setAttribute('aria-label','Include '+a.title);check.addEventListener('change',()=>{check.checked?reviewSelected.add(a.url):reviewSelected.delete(a.url);reviewCount();});const label=E('div','candidate');label.append(E('span','candidate-title',a.title),E('span','candidate-url',a.url));row.append(check,label,E('span','article-date',a.date));frag.append(row);}
   list.append(frag);reviewCount();
 }
+async function storeOfflineContent(c){for(const a of c.articles.filter(x=>x.sourceType==='epub-offline'&&x.content)){a.contentKey=a.contentKey||a.url;await OfflineContentStore.put(a.contentKey,a.content);delete a.content;}}
+async function migrateOfflineContent(){let changed=false;for(const c of state.collections)for(const a of c.articles||[]){if(a.sourceType==='epub-offline'&&a.content){a.contentKey=a.contentKey||a.url;try{await OfflineContentStore.put(a.contentKey,a.content);delete a.content;changed=true;}catch{}}}if(changed)await saveNow();}
 function useMapping(){if(!csvInfo)return;try{const data=Importer.parseCSV(csvInfo,{ti:Number($('mapTitle').value),ui:Number($('mapURL').value),di:Number($('mapDate').value)});data.title=importName;showReview(data,'CSV import.');$('mapping').open=false;}catch(e){$('reviewError').textContent=e.message;$('mapping').open=true;}}
 async function importFile(file){
   if(!file)return;const name=file.name.replace(/\.(csv|epub)$/i,'').replace(/[_-]+/g,' ').replace(/\s*\(\d+\)\s*$/,'').trim()||'Reading collection';
@@ -219,8 +231,8 @@ async function discoverArchive(){
     if(!result.rows.length){
       const suggestions=archiveSuggestions(u.href);
       $('archiveStatus').textContent=suggestions.length
-        ? 'No article links found here. Try the suggested posts/archive page.'
-        : 'No article links found. Try the site’s posts or archive page.';
+        ? 'The server scan found no article links. Try the suggested posts/archive page, or use the BlogAtlas extension scan on the visible page.'
+        : 'The server scan found no article links. Open this page in Chrome and use the BlogAtlas extension scan so client-rendered links can be inspected.';
       updateArchiveSuggestion();
       return;
     }
@@ -232,8 +244,8 @@ async function saveReview(){
   if(!reviewData)return;const dest=$('destination').value,data={articles:reviewData.articles.filter(a=>reviewSelected.has(a.url)),missing:reviewData.missing||[],title:reviewData.title};
   if(!data.articles.length&&!data.missing.length)return;
   captureView();let message;let c;
-  if(dest==='new'){const name=$('newName').value.trim();if(!name){$('reviewError').textContent='Give the collection a name.';return;}c=ReadingModel.newCollection(data,name);state.collections.push(c);message='Created '+name+' with '+c.articles.length+' linked articles.';}
-  else{c=state.collections.find(x=>x.id===dest);if(!c){$('reviewError').textContent='Collection no longer exists.';return;}const count=ReadingModel.merge(c,data);message='Added '+count+' new links to '+c.name+'.';}
+  if(dest==='new'){const name=$('newName').value.trim();if(!name){$('reviewError').textContent='Give the collection a name.';return;}c=ReadingModel.newCollection(data,name);state.collections.push(c);await storeOfflineContent(c);message='Created '+name+' with '+c.articles.length+' articles.';}
+  else{c=state.collections.find(x=>x.id===dest);if(!c){$('reviewError').textContent='Collection no longer exists.';return;}const count=ReadingModel.merge(c,data);await storeOfflineContent(c);message='Added '+count+' new articles to '+c.name+'.';}
   state.activeId=c.id;selected.clear();$('reviewDialog').close();renderAll(true);await saveNow();toast(message);
 }
 function bind(){
@@ -245,13 +257,13 @@ function bind(){
   $('destination').addEventListener('change',()=>{$('newName').disabled=$('destination').value!=='new';$('saveReview').textContent=$('newName').disabled?'Merge into collection':'Save collection';});
   $('themeButton').addEventListener('click',()=>{state.theme=state.theme==='dark'?'light':'dark';syncTheme();saveNow();});
   $('renameButton').addEventListener('click',()=>{const c=current();if(!c)return;const name=prompt('Collection name',c.name)?.trim();if(name){c.name=name.slice(0,150);captureView();renderAll(true);saveNow();}});
-  $('deleteButton').addEventListener('click',()=>{const c=current();if(c&&confirm('Delete "'+c.name+'" and its reading progress from this device?')){state.collections=state.collections.filter(x=>x.id!==c.id);state.activeId=state.collections[0]?.id||null;selected.clear();renderAll(true);saveNow();}});
+  $('deleteButton').addEventListener('click',async()=>{const c=current();if(c&&confirm('Delete "'+c.name+'" and its reading progress from this device?')){for(const a of c.articles||[])if(a.sourceType==='epub-offline')try{await OfflineContentStore.delete(a.contentKey||a.url);}catch{}state.collections=state.collections.filter(x=>x.id!==c.id);state.activeId=state.collections[0]?.id||null;selected.clear();renderAll(true);saveNow();}});
   $('exportCSVButton').addEventListener('click',()=>{const c=current();if(c)exportCSV(c);});$('missingCSV').addEventListener('click',()=>{const c=current();if(c)exportCSV(c,true);});
   $('missingButton').addEventListener('click',()=>{$('missingDetails').open=true;$('missingSection').scrollIntoView({block:'start',behavior:'smooth'});});
-  $('backupButton').addEventListener('click',()=>{captureView();download('BlogAtlas_Backup.json',JSON.stringify(state,null,2),'application/json');toast('Exported a library backup.');});
-  $('restoreButton').addEventListener('click',()=>$('backupInput').click());$('backupInput').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const data=JSON.parse(await f.text());if(data?.version!==1||!Array.isArray(data.collections))throw Error('Not a Reading Index backup.');const backup=ReadingModel.validate(data);if(!backup.collections.length)throw Error('Backup has no valid collections.');if(!confirm('Restore '+backup.collections.length+' collections as additional copies? Existing collections will be kept.'))return;captureView();for(const c of backup.collections){c.id=crypto.randomUUID();if(state.collections.some(x=>x.name===c.name))c.name+=' (restored)';state.collections.push(c);}state.activeId=state.collections.at(-backup.collections.length).id;selected.clear();renderAll(true);saveNow();toast('Restored '+backup.collections.length+' collections.');}catch(err){toast('Could not restore backup: '+err.message,true);}});
+  $('backupButton').addEventListener('click',async()=>{captureView();const backup=JSON.parse(JSON.stringify(state));backup.offlineContent={};for(const c of backup.collections)for(const a of c.articles||[])if(a.sourceType==='epub-offline'){const k=a.contentKey||a.url;try{backup.offlineContent[k]=await OfflineContentStore.get(k);}catch{backup.offlineContent[k]='';}}download('BlogAtlas_Backup.json',JSON.stringify(backup,null,2),'application/json');toast('Exported a library backup.');});
+  $('restoreButton').addEventListener('click',()=>$('backupInput').click());$('backupInput').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const data=JSON.parse(await f.text());if(data?.version!==1||!Array.isArray(data.collections))throw Error('Not a Reading Index backup.');const backup=ReadingModel.validate(data);if(!backup.collections.length)throw Error('Backup has no valid collections.');if(!confirm('Restore '+backup.collections.length+' collections as additional copies? Existing collections will be kept.'))return;for(const [k,v] of Object.entries(data.offlineContent||{}))try{await OfflineContentStore.put(k,v);}catch{}captureView();for(const c of backup.collections){c.id=crypto.randomUUID();if(state.collections.some(x=>x.name===c.name))c.name+=' (restored)';state.collections.push(c);}state.activeId=state.collections.at(-backup.collections.length).id;selected.clear();renderAll(true);saveNow();toast('Restored '+backup.collections.length+' collections.');}catch(err){toast('Could not restore backup: '+err.message,true);}});
   $('next5').addEventListener('click',()=>{const c=current();if(c)openItems(ReadingModel.next(c,5),true);});$('next10').addEventListener('click',()=>{const c=current();if(c)openItems(ReadingModel.next(c,10),true);});
-  $('resumeButton').addEventListener('click',()=>{const c=current();if(c)scrollToArticle(ReadingModel.next(c)[0]);});
+  $('resumeButton').addEventListener('click',()=>{const c=current();const next=c&&ReadingModel.next(c)[0];if(c&&next)openItems([next],true);});
   $('jumpYear').addEventListener('change',()=>{const c=current();if(c){const year=$('jumpYear').value;const max=Math.max(1,...c.articles.filter(a=>String(a.year)===year).map(a=>a.num));$('jumpNum').max=max;$('jumpNum').value=1;}});
   $('jumpButton').addEventListener('click',()=>{const c=current();const a=c?.articles.find(a=>String(a.year)===$('jumpYear').value&&a.num===Number($('jumpNum').value));if(a)scrollToArticle(a,true);else toast('Choose a valid article number.',true);});
   $('jumpNum').addEventListener('keydown',e=>{if(e.key==='Enter')$('jumpButton').click();});
@@ -263,10 +275,10 @@ function bind(){
   $('readerScroll').addEventListener('scroll',()=>{if(restoring)return;clearTimeout(scrollTimer);scrollTimer=setTimeout(()=>{captureView();saveSoon();},100);},{passive:true});
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){clearTimeout(scrollTimer);captureView();saveNow();}});
   window.addEventListener('pagehide',()=>{captureView();saveNow();});
-  chrome.storage.onChanged.addListener((changes,area)=>{if(area==='session'&&changes.discoveryDraft){setDraft(changes.discoveryDraft.newValue);if(draft?.rows?.length&&draft.id!==seenDraftId&&!$('reviewDialog').open)showDiscovery();}});
+  chrome.storage.onChanged?.addListener((changes,area)=>{if(area==='session'&&changes.discoveryDraft){setDraft(changes.discoveryDraft.newValue);if(draft?.rows?.length&&draft.id!==seenDraftId&&!$('reviewDialog').open)showDiscovery();}});
 }
 async function init(){
-  bind();try{const saved=await chrome.storage.local.get(ReadingModel.KEY);state=ReadingModel.validate(saved[ReadingModel.KEY]);syncTheme();renderAll(true);const stored=await chrome.storage.session.get(['discoveryDraft','seenDraftId']);seenDraftId=stored.seenDraftId||null;setDraft(stored.discoveryDraft);if(draft?.rows?.length&&draft.id!==seenDraftId)showDiscovery();
+  bind();try{const saved=await chrome.storage.local.get(ReadingModel.KEY);state=ReadingModel.validate(saved[ReadingModel.KEY]);await migrateOfflineContent();syncTheme();renderAll(true);const stored=await chrome.storage.session.get(['discoveryDraft','seenDraftId']);seenDraftId=stored.seenDraftId||null;setDraft(stored.discoveryDraft);if(draft?.rows?.length&&draft.id!==seenDraftId)showDiscovery();
     const tab=await chrome.tabs.getCurrent();if(tab?.id!=null)await chrome.storage.session.set({dashboardTabId:tab.id});
   }catch(e){toast('Could not load saved collections: '+e.message,true);}
 }

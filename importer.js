@@ -19,18 +19,19 @@ const Importer=(()=>{
   function normalize(raw){
     const seen=new Set(),dedup=[];let skipped=0,duplicates=0,undated=0,inferred=0;
     for(const row of raw){
-      const url=safeURL(row.url),title=clean(row.title);if(!url||!title){skipped++;continue;}
+      const title=clean(row.title);if(row.sourceType==='epub-offline'&&String(row.url||'').startsWith('offline:')){dedup.push({title,url:String(row.url),date:clean(row.date)||'Unknown date',sort:dateKey(row.date),source:'provided',sourceType:'epub-offline',content:row.content,epubOrder:row.epubOrder,epubId:row.epubId,id:row.id});continue;}
+      const url=safeURL(row.url);if(!url||!title){skipped++;continue;}
       const original=url.href;url.hash='';const key=url.href;
       if(seen.has(key)){duplicates++;continue;}seen.add(key);
       let date=clean(row.date),sort=dateKey(date),source='provided';
       if(!sort){sort=dateFromURL(original);if(sort){date=sort+' (URL date)';inferred++;source='url';}else{date=date||'Unknown date';undated++;source='unknown';}}else if(/^\d{4}-\d{2}-\d{2}T/.test(date)){date=sort;}
-      dedup.push({title,url:original,date,sort,source});
+      dedup.push({title,url:original,date,sort,source,sourceType:row.sourceType||'url'});
     }
     const dated=dedup.filter(a=>a.sort);let descending=0,ascending=0;
     for(let i=1;i<dated.length;i++){if(dated[i-1].sort>dated[i].sort)descending++;else if(dated[i-1].sort<dated[i].sort)ascending++;}
     if(descending>ascending)dedup.reverse();
     dedup.sort((a,b)=>(a.sort||'9999-99-99').localeCompare(b.sort||'9999-99-99'));
-    const counters={};const articles=dedup.map((a,i)=>{const year=a.sort?Number(a.sort.slice(0,4)):'Unknown';counters[year]=(counters[year]||0)+1;return {id:i+1,year,num:counters[year],date:a.date,title:a.title,url:a.url};});
+    const counters={};const articles=dedup.map((a,i)=>{const year=a.sort?Number(a.sort.slice(0,4)):'Unknown';counters[year]=(counters[year]||0)+1;return {id:a.id||i+1,year,num:counters[year],date:a.date,title:a.title,url:a.url,sourceType:a.sourceType,content:a.content||'',epubOrder:a.epubOrder,epubId:a.epubId};});
     if(!articles.length)throw Error('No valid HTTP(S) article links were found.');
     return {articles,stats:{skipped,duplicates,undated,inferred}};
   }
@@ -132,7 +133,7 @@ const Importer=(()=>{
     const z=new Zip(bytes),container=xml(await z.text('META-INF/container.xml')),rootfile=all(container,'rootfile')[0];if(!rootfile)throw Error('EPUB package file is missing.');
     const opfPath=rootfile.getAttribute('full-path'),opf=xml(await z.text(opfPath)),manifest=new Map();
     for(const item of all(opf,'item'))manifest.set(item.getAttribute('id'),item);
-    const chapters=all(opf,'itemref'),raw=[],missing=[];let relevant=0,sourceChapters=0;
+    const chapters=all(opf,'itemref'),raw=[],missing=[];let relevant=0,sourceChapters=0;const epubId=clean(all(opf,'identifier')[0]?.textContent)||clean(all(container,'rootfile')[0]?.getAttribute('full-path'))||'epub';
     for(const ref of chapters){
       const item=manifest.get(ref.getAttribute('idref'));if(!item)continue;
       if((item.getAttribute('properties')||'').split(/\s+/).includes('nav'))continue;
@@ -150,16 +151,18 @@ const Importer=(()=>{
         sourceChapters++;
         const original=metadata.canonical||sources[0]?.getAttribute('href');
         if(original)raw.push({title:metadata.title,date:metadata.date,url:original});
-        else missing.push({title:metadata.title,date:dateKey(metadata.date)||'Unknown date',chapter:href});
+        else { const index=raw.length+missing.length; const id=offlineId(epubId,index,metadata.title); raw.push({id,title:metadata.title,date:metadata.date,url:'offline:'+id,sourceType:'epub-offline',content:sanitizeHTML(text),epubOrder:index,epubId}); }
       }else{
         for(const link of valid){raw.push({title:link.textContent,url:link.getAttribute('href'),date:extractDate(link)});}
       }
     }
-    if(!relevant||(!raw.length&&!missing.length))throw Error('No article titles or original links were found in the EPUB.');
-    const result=raw.length?normalize(raw):{articles:[],stats:{skipped:0,duplicates:0,undated:0,inferred:0}};result.title=clean(all(opf,'title')[0]?.textContent)||'';result.missing=missing;
+    if(!relevant||!raw.length)throw Error('No article titles or original links were found in the EPUB.');
+    const result=raw.length?normalize(raw.map(x=>x.url.startsWith('offline:')?{...x,url:x.url}:x)): {articles:[],stats:{skipped:0,duplicates:0,undated:0,inferred:0}};result.articles.forEach((a,i)=>{const source=raw.find(x=>x.title===a.title&&x.url===a.url);if(source){a.id=source.id||a.id;a.sourceType=source.sourceType||a.sourceType;a.content=source.content;a.epubOrder=source.epubOrder;a.epubId=source.epubId;}});result.title=clean(all(opf,'title')[0]?.textContent)||'';result.missing=[];
     result.stats.missing=missing.length;result.stats.sourceChapters=sourceChapters;
     return result;
   }
+  function offlineId(epubId,index,title){let h=2166136261;for(const ch of `${epubId}\n${index}\n${title}`){h^=ch.charCodeAt(0);h=Math.imul(h,16777619);}return `epub-${(h>>>0).toString(16)}-${index}`;}
+  function sanitizeHTML(text){const doc=new DOMParser().parseFromString(text,'text/html');for(const el of [...doc.querySelectorAll('script,iframe,object,embed,form,base,link,style')])el.remove();for(const el of [...doc.querySelectorAll('*')]){for(const a of [...el.attributes])if(/^on/i.test(a.name)||/^(href|src|action|xlink:href)$/i.test(a.name)&&!/^https?:|^mailto:|^#/.test(a.value))el.removeAttribute(a.name);}return doc.body?.innerHTML||'';}
   function fingerprint(articles){let h=2166136261;for(const a of articles){const s=a.url+'\n'+a.date+'\n';for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}}return articles.length+'-'+(h>>>0).toString(16);}
   return {inspectCSV,parseCSV,parseEPUB,normalize,dateKey,fingerprint};
 })();

@@ -7,10 +7,10 @@ const webStore = (name) => ({
 });
 
 window.chrome = window.chrome || {};
-chrome.__blogatlasWebApp = true;
-chrome.storage = {local: webStore('blogatlas'), session: webStore('blogatlas-session'), onChanged: {addListener() {}}};
-chrome.permissions = {request: async () => true};
-chrome.tabs = {
-  async create({url}) { window.open(url, '_blank', 'noopener,noreferrer'); return {}; },
-  async getCurrent() { return null; },
-};
+const nativeExtensionRuntime=!!chrome.runtime?.id&&!!chrome.tabs?.create;
+if(!nativeExtensionRuntime){
+  chrome.__blogatlasWebApp = true;
+  if (!chrome.storage) chrome.storage = {local: webStore('blogatlas'), session: webStore('blogatlas-session'), onChanged: {addListener() {}}};
+  chrome.permissions = {request: async () => true};
+  chrome.tabs = {async create({url}) { window.open(url, '_blank', 'noopener,noreferrer'); return {}; },async getCurrent() { return null; }};
+}

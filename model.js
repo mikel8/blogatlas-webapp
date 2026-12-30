@@ -2,8 +2,8 @@
 const ReadingModel=(()=>{
   const KEY='reading-index-library-v1';
   function makeState(){return {version:1,collections:[],activeId:null,theme:'dark'};}
-  function key(value){try{const u=new URL(value);if(!/^https?:$/.test(u.protocol)||u.username||u.password)return null;u.hash='';return u.href;}catch{return null;}}
-  function makeArticles(data){return (Array.isArray(data)?data:[]).filter(a=>key(a.url)&&String(a.title||'').trim()).map(a=>({title:String(a.title).slice(0,2000),url:key(a.url),date:String(a.date||'').slice(0,200)}));}
+  function key(value){if(typeof value==='string'&&value.startsWith('offline:'))return value;try{const u=new URL(value);if(!/^https?:$/.test(u.protocol)||u.username||u.password)return null;u.hash='';return u.href;}catch{return null;}}
+  function makeArticles(data){return (Array.isArray(data)?data:[]).filter(a=>key(a.url)&&String(a.title||'').trim()).map(a=>({id:a.id,title:String(a.title).slice(0,2000),url:key(a.url),date:String(a.date||'').slice(0,200),sourceType:a.sourceType||'url',content:a.content||'',contentKey:a.contentKey,epubOrder:a.epubOrder,epubId:a.epubId}));}
   function missingList(data){return (Array.isArray(data)?data:[]).filter(a=>a&&String(a.title||'').trim()).map(a=>({title:String(a.title).slice(0,2000),date:String(a.date||'Unknown date').slice(0,200),chapter:String(a.chapter||'').slice(0,300)}));}
   function ordered(rows){const raw=makeArticles(rows);return raw.length?Importer.normalize(raw).articles:[];}
   function newCollection(result,name,id=crypto.randomUUID()){
@@ -57,6 +57,6 @@ const ReadingModel=(()=>{
     const q=query.trim().toLocaleLowerCase(),read=new Set(c.read);
     return c.articles.filter(a=>(year==='all'||String(a.year)===year)&&(status==='all'||(status==='read')===read.has(a.url))&&(!q||(a.title+' '+a.url).toLocaleLowerCase().includes(q)));
   }
-  function setOrder(c,order){if(!c)return false;const next=order==='newest'?'newest':'oldest';if(c.order===next)return false;const cursor=c.cursor;c.order=next;c.articles=ordered(c.articles);if(next==='newest')c.articles.reverse();c.cursor=cursor;c.updated=Date.now();return true;}
+  function setOrder(c,order){if(!c)return false;const next=order==='newest'?'newest':'oldest';if(c.order===next)return false;const cursor=c.cursor;c.order=next;c.articles=ordered(c.articles);if(next==='newest')c.articles.reverse();const unread=new Set(c.articles.map(a=>a.url).filter(u=>!c.read.includes(u)));c.cursor=cursor&&unread.has(cursor)?cursor:c.articles.find(a=>unread.has(a.url))?.url||null;c.updated=Date.now();return true;}
   return {KEY,makeState,key,ordered,newCollection,validate,merge,next,advance,mark,filter,setOrder};
 })();
