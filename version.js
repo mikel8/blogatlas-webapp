@@ -1,1 +1,1 @@
-window.BLOGATLAS_VERSION = '0.3.1';
+window.BLOGATLAS_VERSION = '0.3.2';
